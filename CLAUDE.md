@@ -85,5 +85,59 @@ class GCSResumeResolver(ResumeResolver):     # Phase 2 — cloud storage
 | Phase | Scope | Key Changes |
 |-------|-------|-------------|
 | **Phase 1: Multi-Resume Refactor** | Local-only, no cloud deps | `ResumeResolver` ABC, `resume_id` in request body, `data/{resume_id}/resume.pdf` layout |
-| **Phase 2: GCS + Firestore** | Cloud storage & metadata | `GCSResumeResolver`, Firestore for metadata & script cache |
+| **Phase 1.5: Data to DB/S3** | Cloud storage for data | resume.pdf 從本地搬到 DB/S3（配合 backoffice） |
+| **Phase 2: Agent Integration** | Hub 呼叫外部 agent | Hub 加入呼叫外部 agent 服務的能力（HTTP call to agent service） |
+| **Phase 2.5: Fallback** | Agent 不可用時的備案 | Agent 沒回應時用現有 RAG pipeline 作為 fallback |
 | **Phase 3: Production Hardening** | Auth, quotas, monitoring | User authentication, access tokens for hiring companies, observability |
+
+### 架構方向：Agentic API Hub (2026-03-06 討論記錄)
+
+> 經過可行性分析，方向已確認。Agent 是獨立服務，ezResume 專注做 Hub。
+
+**整體架構**：
+
+```
+Interviewer 前端 → Hub (ezResume API) → Agent (獨立服務/專案)
+                        ↓                      ↓
+                   路由 + fallback         讀 skills/markdown
+                   serve backoffice data   回答問題
+                        ↓                      ↓
+                   回傳給前端 ←←←←←←←←←← 回應到 hub
+```
+
+**三個分離的關注點**：
+
+| 元件 | 職責 | 專案 |
+|------|------|------|
+| **Hub (ezResume)** | 路由、fallback、serve backoffice data | 本專案 |
+| **Agent** | 讀 skills、理解問題、生成回答（conversational） | **獨立專案** |
+| **Backoffice** | 管理 resume/data、上傳到 DB/S3 | 管理工具 |
+
+**Hub (ezResume) 的三個職責**：
+1. **路由**：收到 interviewer 的問題 + `resume_id`（= agent ID），找到對應的 agent，轉發 request
+2. **Fallback**：如果 agent 沒回應，用現有 RAG pipeline 直接回答
+3. **Data serving**：backoffice 管理的資料（resume PDF 等）存在 DB/S3，hub 或 agent 需要時去取
+
+**Agent 是獨立服務**：
+- `resume_id` = agent ID，每個 agent 代表一個求職者
+- Agent 有 SKILLS（工作經歷 markdown files）作為知識基礎
+- Agent 負責理解問題、用 skills 組裝 context、生成回答
+- Agent 支援 follow-up 問題（conversational，需要對話狀態）
+- Interview script = agent 收到 "Tell me about yourself" 時的回答
+
+**與現有 RAG 架構的關係**：RAG pipeline（FAISS, embeddings, chunking）**保留作為 fallback**，也是學習 vector DB 操作的實作基礎。RAG 的定位從「唯一方案」變成「工具之一」。
+
+**User data = backoffice 管理的資料**：不是對話記錄或用戶偏好，而是從 backoffice 進來的資料（resume.pdf 等），存在 DB 或 S3-like storage。
+
+### Tech Debt: Firebase Auth + JWT (2026-03-04 討論記錄)
+
+> Phase 3 的認證方案。使用 Firebase Authentication，前端取得 JWT，後端驗證。
+
+- 前端透過 Firebase Auth SDK 登入，取得 ID token (JWT)
+- 後端用 `firebase-admin` SDK 驗證 JWT
+- 每個 API request 帶 `Authorization: Bearer <token>`
+- 可搭配 Firestore 儲存 user metadata
+
+### Tech Debt: 輸出格式待決定 (2026-03-04 討論記錄)
+
+> 目前 API 回傳純文字 script。未來可能需要結構化輸出（JSON with sections）以便前端排版。
