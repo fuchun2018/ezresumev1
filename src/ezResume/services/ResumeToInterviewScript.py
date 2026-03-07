@@ -11,7 +11,7 @@ from langchain_core.documents import Document
 class Config:
 
     api_key: str = os.getenv("GOOGLE_API_KEY", "")
-    model_name: str = "text-embedding-004"
+    model_name: str = "models/gemini-embedding-001"
     chunk_size: int = 500
     chunk_overlap: int = 0
 

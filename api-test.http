@@ -1,0 +1,30 @@
+### Generate Interview Script — 指定 resume_id
+POST http://localhost:8000/api/interview/generate
+Content-Type: application/json
+
+{ "resume_id": "john" }
+
+### Generate Interview Script — 不存在的 resume_id (expect 404)
+POST http://localhost:8000/api/interview/generate
+Content-Type: application/json
+
+{ "resume_id": "nonexistent" }
+
+### Generate Interview Script — 缺少 resume_id (expect 422)
+POST http://localhost:8000/api/interview/generate
+Content-Type: application/json
+
+{}
+
+### GET should return 405 Method Not Allowed
+GET http://localhost:8000/api/interview/generate
+
+### CORS preflight — allowed origin
+OPTIONS http://localhost:8000/api/interview/generate
+Origin: http://localhost:3000
+Access-Control-Request-Method: POST
+
+### CORS preflight — disallowed origin (should NOT return access-control-allow-origin)
+OPTIONS http://localhost:8000/api/interview/generate
+Origin: http://evil.com
+Access-Control-Request-Method: POST
